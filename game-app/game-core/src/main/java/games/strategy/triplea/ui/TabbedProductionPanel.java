@@ -55,8 +55,6 @@ class TabbedProductionPanel extends ProductionPanel {
   protected void initLayout() {
     this.removeAll();
     this.setLayout(new BorderLayout());
-    final JTabbedPane tabs = new JTabbedPane();
-    add(tabs, BorderLayout.CENTER);
     final ProductionTabsProperties properties =
         new ProductionTabsProperties(gamePlayer, rules, uiContext.getResourceLoader());
     final List<Tuple<String, List<Rule>>> ruleLists = getRuleLists(properties);
@@ -65,10 +63,13 @@ class TabbedProductionPanel extends ProductionPanel {
       JPanel component = rule.getPanelComponent();
       rulesComponents.put(rule, component);
       // Use the same size for all cells by getting the max size for both dimensions.
-      cellSize.width = Math.max(cellSize.width, component.getPreferredSize().width);
-      cellSize.height = Math.max(cellSize.height, component.getPreferredSize().height);
+      final Dimension preferredSize = measureInDialog(component);
+      cellSize.width = Math.max(cellSize.width, preferredSize.width);
+      cellSize.height = Math.max(cellSize.height, preferredSize.height);
     }
     calculateRowsAndColumns(properties, largestList(ruleLists));
+    final JTabbedPane tabs = new JTabbedPane();
+    add(tabs, BorderLayout.CENTER);
 
     for (final Tuple<String, List<Rule>> ruleList : ruleLists) {
       JScrollPane scrollPane = new JScrollPane();
@@ -96,6 +97,21 @@ class TabbedProductionPanel extends ProductionPanel {
     donePanel.add(Box.createVerticalGlue());
     bottom.add(donePanel, BorderLayout.CENTER);
     add(bottom, BorderLayout.SOUTH);
+  }
+
+  /**
+   * Measures a cell while it sits in this panel, which is already the dialog's content pane. Swing
+   * applies the screen's display scaling to text measurement only for components inside a window.
+   * Measured detached, every cell came out 1px too narrow at 150% Windows scaling, so the largest
+   * cell (which sets the shared cell size) got less room than its layout needed, fell back to
+   * minimum sizes, and lost its +/- buttons. Must run before anything else is added to the CENTER
+   * of this panel's BorderLayout, since adding the cell there displaces it.
+   */
+  private Dimension measureInDialog(final JPanel cell) {
+    add(cell, BorderLayout.CENTER);
+    final Dimension preferredSize = cell.getPreferredSize();
+    remove(cell);
+    return preferredSize;
   }
 
   private void calculateRowsAndColumns(

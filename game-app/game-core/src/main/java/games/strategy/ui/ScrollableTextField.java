@@ -2,6 +2,7 @@ package games.strategy.ui;
 
 import games.strategy.engine.framework.system.SystemProperties;
 import games.strategy.triplea.EngineImageLoader;
+import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Insets;
 import java.awt.event.ActionEvent;
@@ -136,6 +137,16 @@ public class ScrollableTextField extends JPanel {
   public void setMax(final int max) {
     text.setMax(max);
     setWidgetActivation();
+  }
+
+  /**
+   * The text field and buttons sit in a FlowLayout, so any width below the preferred width wraps
+   * the buttons onto a second row that is cut off, and they vanish. Report the preferred size as
+   * the minimum, so a layout that is short on space clips a few pixels instead.
+   */
+  @Override
+  public Dimension getMinimumSize() {
+    return isMinimumSizeSet() ? super.getMinimumSize() : getPreferredSize();
   }
 
   public void setShowMaxAndMin(final boolean showMaxAndMin) {

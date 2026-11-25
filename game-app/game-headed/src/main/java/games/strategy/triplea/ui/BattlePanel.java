@@ -17,18 +17,28 @@ import games.strategy.triplea.ui.panels.map.MapPanel;
 import games.strategy.ui.Util;
 import java.awt.BorderLayout;
 import java.awt.Dimension;
+import java.awt.GraphicsConfiguration;
+import java.awt.GraphicsEnvironment;
+import java.awt.Insets;
+import java.awt.Rectangle;
+import java.awt.Toolkit;
+import java.awt.Window;
+import java.awt.event.ComponentAdapter;
+import java.awt.event.ComponentEvent;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Supplier;
+import java.util.prefs.Preferences;
 import javax.annotation.Nullable;
 import javax.swing.JButton;
 import javax.swing.JDialog;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.SwingUtilities;
+import javax.swing.Timer;
 import javax.swing.WindowConstants;
 import lombok.extern.slf4j.Slf4j;
 import org.triplea.java.Interruptibles;
@@ -46,6 +56,11 @@ public final class BattlePanel extends ActionPanel {
   private static final long serialVersionUID = 5304208569738042592L;
 
   private static final long ENSURE_BATTLE_DISPLAYED_TIMEOUT_MS = 45_000;
+  static final int MINIMUM_BATTLE_WINDOW_DEFAULT_WIDTH = 800;
+  static final int MINIMUM_BATTLE_WINDOW_DEFAULT_HEIGHT = 600;
+  private static final String BATTLE_WINDOW_WIDTH_PREF = "battleWindowWidth";
+  private static final String BATTLE_WINDOW_HEIGHT_PREF = "battleWindowHeight";
+  private static final int SAVE_BATTLE_WINDOW_SIZE_DELAY_MS = 500;
 
   private FightBattleDetails fightBattleMessage;
   private volatile BattleDisplay battleDisplay;
@@ -55,6 +70,13 @@ public final class BattlePanel extends ActionPanel {
   private final Object battleDisplayedLock = new Object();
   private final JDialog battleWindow;
   private BattleListing battleListing;
+  // EDT only. Whether the battle window has had its initial size and position this session.
+  private boolean battleWindowPlaced;
+  // EDT only. The size sizeBattleWindow() set; any other size came from the user.
+  @Nullable private Dimension programmaticBattleWindowSize;
+  // Saves the user's size once a drag-resize settles, instead of on every intermediate step.
+  private final Timer saveBattleWindowSizeTimer =
+      new Timer(SAVE_BATTLE_WINDOW_SIZE_DELAY_MS, e -> saveBattleWindowSize());
 
   BattlePanel(final TripleAFrame frame) {
     super(frame);
@@ -63,19 +85,63 @@ public final class BattlePanel extends ActionPanel {
     battleWindow.addWindowListener(
         WindowAdapterFactory.activatedAndClosed(
             () -> Optional.ofNullable(battleDisplay).ifPresent(BattleDisplay::takeFocus), null));
+    saveBattleWindowSizeTimer.setRepeats(false);
+    battleWindow.addComponentListener(
+        new ComponentAdapter() {
+          @Override
+          public void componentResized(final ComponentEvent e) {
+            if (battleWindow.isShowing()
+                && !battleWindow.getSize().equals(programmaticBattleWindowSize)) {
+              saveBattleWindowSizeTimer.restart();
+            }
+          }
+        });
   }
 
   /**
-   * Sizes the battle window based on the map's dice sides and unit icon size, capped to fit on
-   * screen. Grows the window if it is currently smaller than required, but never shrinks a window
-   * the user has already enlarged.
+   * Sizes and places the battle window the first time it opens in this game session: at the size
+   * the user last left it (saved across sessions), else at a default fitted to the map's dice sides
+   * and unit icon size, either way kept inside the screen's usable area and centered there. Later
+   * battles keep whatever size and position the user has given the window; they used to grow it
+   * back to the default and re-center it every battle.
    */
-  private void resizeBattleWindowToFitContent() {
+  private void sizeBattleWindow() {
     final UnitImageFactory unitImageFactory = getMap().getUiContext().getUnitImageFactory();
-    final int unitIconWidth = unitImageFactory.getUnitImageWidth();
-    final int unitIconHeight = unitImageFactory.getUnitImageHeight();
-    final int diceSides = getData().getDiceSides();
+    final Rectangle usableScreen = getUsableScreenBounds(battleWindow);
+    final Dimension defaultSize =
+        getDefaultBattleWindowSize(
+            unitImageFactory.getUnitImageWidth(),
+            unitImageFactory.getUnitImageHeight(),
+            getData().getDiceSides(),
+            usableScreen.getSize());
+    final Dimension minimumSize = getMinimumBattleWindowSize(defaultSize);
+    battleWindow.setMinimumSize(minimumSize);
+    if (battleWindowPlaced) {
+      return;
+    }
+    battleWindowPlaced = true;
+    final Dimension size =
+        chooseInitialBattleWindowSize(
+            loadSavedBattleWindowSize().orElse(null),
+            defaultSize,
+            minimumSize,
+            usableScreen.getSize());
+    programmaticBattleWindowSize = size;
+    battleWindow.setSize(size);
+    battleWindow.setLocation(
+        usableScreen.x + (usableScreen.width - size.width) / 2,
+        usableScreen.y + (usableScreen.height - size.height) / 2);
+  }
 
+  /**
+   * The default battle window size: room for the map's dice sides and unit icon size, capped to 95%
+   * of the usable screen area (the screen minus the taskbar).
+   */
+  static Dimension getDefaultBattleWindowSize(
+      final int unitIconWidth,
+      final int unitIconHeight,
+      final int diceSides,
+      final Dimension usableScreenSize) {
     // Each cell in the BattleTable shows a unit icon plus an "xN" count label.
     final int columnWidth = unitIconWidth + 35;
     // Per side: 1 unit-icon column + (diceSides + 1) dice-strength columns.
@@ -87,16 +153,59 @@ public final class BattlePanel extends ActionPanel {
     // steps), the dice panel, the action button, and several rows of unit icons.
     final int desiredHeight = Math.max(900, 6 * (unitIconHeight + 5) + 500);
 
-    final Dimension screenSize = Util.getScreenSize(battleWindow);
-    final int targetWidth = Math.min(desiredWidth, (int) (screenSize.width * 0.95));
-    final int targetHeight = Math.min(desiredHeight, (int) (screenSize.height * 0.95));
+    return new Dimension(
+        Math.min(desiredWidth, (int) (usableScreenSize.width * 0.95)),
+        Math.min(desiredHeight, (int) (usableScreenSize.height * 0.95)));
+  }
 
-    battleWindow.setMinimumSize(new Dimension(targetWidth, targetHeight));
-    final Dimension currentSize = battleWindow.getSize();
-    if (currentSize.width < targetWidth || currentSize.height < targetHeight) {
-      battleWindow.setSize(
-          Math.max(currentSize.width, targetWidth), Math.max(currentSize.height, targetHeight));
+  /**
+   * The size the battle window opens at: the user's saved size if there is one, else the default;
+   * never below the minimum size and never larger than the usable screen area.
+   */
+  static Dimension chooseInitialBattleWindowSize(
+      @Nullable final Dimension savedSize,
+      final Dimension defaultSize,
+      final Dimension minimumSize,
+      final Dimension usableScreenSize) {
+    final Dimension size = savedSize != null ? savedSize : defaultSize;
+    return new Dimension(
+        Math.min(usableScreenSize.width, Math.max(minimumSize.width, size.width)),
+        Math.min(usableScreenSize.height, Math.max(minimumSize.height, size.height)));
+  }
+
+  /** The window's screen minus its taskbar and other docked insets. */
+  private static Rectangle getUsableScreenBounds(final Window window) {
+    final GraphicsConfiguration gc = window.getGraphicsConfiguration();
+    if (gc == null) {
+      return GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds();
     }
+    final Rectangle bounds = gc.getBounds();
+    final Insets insets = Toolkit.getDefaultToolkit().getScreenInsets(gc);
+    return new Rectangle(
+        bounds.x + insets.left,
+        bounds.y + insets.top,
+        bounds.width - insets.left - insets.right,
+        bounds.height - insets.top - insets.bottom);
+  }
+
+  private static Optional<Dimension> loadSavedBattleWindowSize() {
+    final Preferences prefs = Preferences.userNodeForPackage(BattlePanel.class);
+    final int width = prefs.getInt(BATTLE_WINDOW_WIDTH_PREF, 0);
+    final int height = prefs.getInt(BATTLE_WINDOW_HEIGHT_PREF, 0);
+    return width > 0 && height > 0 ? Optional.of(new Dimension(width, height)) : Optional.empty();
+  }
+
+  private void saveBattleWindowSize() {
+    final Dimension size = battleWindow.getSize();
+    final Preferences prefs = Preferences.userNodeForPackage(BattlePanel.class);
+    prefs.putInt(BATTLE_WINDOW_WIDTH_PREF, size.width);
+    prefs.putInt(BATTLE_WINDOW_HEIGHT_PREF, size.height);
+  }
+
+  static Dimension getMinimumBattleWindowSize(final Dimension contentFitSize) {
+    return new Dimension(
+        Math.min(MINIMUM_BATTLE_WINDOW_DEFAULT_WIDTH, contentFitSize.width),
+        Math.min(MINIMUM_BATTLE_WINDOW_DEFAULT_HEIGHT, contentFitSize.height));
   }
 
   void setBattlesAndBombing(final BattleListing battleListing) {
@@ -286,13 +395,12 @@ public final class BattlePanel extends ActionPanel {
                   battleType);
           battleWindow.setTitle(battleDisplay.getDescription());
           battleWindow.getContentPane().add(battleDisplay);
-          resizeBattleWindowToFitContent();
+          sizeBattleWindow();
 
           final var localPlayers = getMap().getUiContext().getLocalPlayers();
           if (ClientSetting.showBattlesWhenObserving.getValueOrThrow()
               || localPlayers.playing(attacker)
               || localPlayers.playing(defender)) {
-            battleWindow.setLocationRelativeTo(battleWindow);
             battleWindow.setVisible(true);
             SwingComponents.redraw(battleWindow);
             battleWindow.toFront();
