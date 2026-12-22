@@ -727,13 +727,14 @@ public final class PtvEvalRunner {
   private static PlayerTypes.Type bot(final String name) {
     return switch (name.toLowerCase(Locale.ROOT)) {
       case "pro" -> PlayerTypes.PRO_AI;
+      case "beta" -> PlayerTypes.PRO_AI_BETA;
       case "fast" -> PlayerTypes.FAST_AI;
       case "weak" -> PlayerTypes.WEAK_AI;
       case "ptv" -> PlayerTypes.PTV_AI;
       case "llm" -> PlayerTypes.LLM_BRIDGE_AI;
       default ->
           throw new IllegalArgumentException(
-              "Unknown bot '" + name + "' (expected pro|fast|weak|ptv|llm)");
+              "Unknown bot '" + name + "' (expected pro|beta|fast|weak|ptv|llm)");
     };
   }
 

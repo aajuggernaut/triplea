@@ -29,6 +29,9 @@ import org.triplea.java.collections.IntegerMap;
 /** Pro AI data. */
 @Getter
 public final class ProData {
+  /** Turns on behavior still under evaluation; only the "Hard Beta" AI sets it. */
+  private final boolean beta;
+
   // Default values
   private boolean isSimulation = false;
   private double winPercentage = 95;
@@ -54,11 +57,11 @@ public final class ProData {
   private GamePlayer player;
 
   /**
-   * The PTV-specific behaviours enabled for this bot. Empty for stock ProAi and FastAi; for {@link
-   * games.strategy.triplea.ai.pro.PtvProAi} it is whatever {@link PtvFeature#selected()} says,
-   * which is everything unless a run narrowed it. This is what lets the evaluation harness run a
-   * patched bot against a stock one inside a single game, which is the only way to attribute a
-   * change to the patch rather than to the map or the dice.
+   * The PTV-specific behaviours enabled for this bot. Empty for stock ProAi, Hard Beta and FastAi;
+   * for {@link games.strategy.triplea.ai.pro.PtvProAi} it is whatever {@link PtvFeature#selected()}
+   * says, which is everything unless a run narrowed it. This is what lets the evaluation harness
+   * run a patched bot against a stock one inside a single game, which is the only way to attribute
+   * a change to the patch rather than to the map or the dice.
    */
   private final Set<PtvFeature> ptvFeatures;
 
@@ -66,7 +69,12 @@ public final class ProData {
     this(false);
   }
 
-  public ProData(final boolean ptvFeatures) {
+  public ProData(final boolean beta) {
+    this(beta, false);
+  }
+
+  public ProData(final boolean beta, final boolean ptvFeatures) {
+    this.beta = beta;
     this.ptvFeatures = ptvFeatures ? PtvFeature.selected() : EnumSet.noneOf(PtvFeature.class);
   }
 
@@ -84,6 +92,14 @@ public final class ProData {
     hiddenInitialize(proAi, data, player, true);
   }
 
+  /**
+   * Whether combat move may land behind a sea battle it fights in the same turn. Only Hard Beta
+   * does this, for every player.
+   */
+  public boolean canLandBehindSeaBattle() {
+    return beta;
+  }
+
   public Territory getUnitTerritory(final Unit unit) {
     return unitTerritoryMap.get(unit);
   }
@@ -93,7 +109,8 @@ public final class ProData {
   }
 
   public boolean hasTerritoryWeights(final GamePlayer forPlayer) {
-    return player.equals(forPlayer) && !territoryWeights.isEmpty();
+    // Empty first: a ProData that was never initialized (unit tests) has no player.
+    return !territoryWeights.isEmpty() && forPlayer.equals(player);
   }
 
   public double getTerritoryWeight(final GamePlayer forPlayer, final Territory territory) {
@@ -111,7 +128,8 @@ public final class ProData {
     this.data = data;
     this.player = player;
     this.isSimulation = isSimulation;
-    territoryWeights = Map.copyOf(proAi.getTerritoryWeights(player));
+    // Upstream's unit tests initialize a simulation with no AI behind it.
+    territoryWeights = proAi == null ? Map.of() : Map.copyOf(proAi.getTerritoryWeights(player));
 
     if (!Properties.getLowLuck(data.getProperties())) {
       winPercentage = 90;
@@ -125,7 +143,7 @@ public final class ProData {
             data.getMap().getTerritories(), Matches.territoryHasUnitsOwnedBy(player));
     unitTerritoryMap = newUnitTerritoryMap(data);
     unitValueMap = new TuvCostsCalculator().getCostsForTuv(player);
-    purchaseOptions = new ProPurchaseOptionMap(player, data);
+    purchaseOptions = new ProPurchaseOptionMap(player, data, beta);
     minCostPerHitPoint = getMinCostPerHitPoint(purchaseOptions.getLandOptions());
     // Recomputed every turn rather than cached: marginal objective value depends on who currently
     // holds what, so it changes as the board does.

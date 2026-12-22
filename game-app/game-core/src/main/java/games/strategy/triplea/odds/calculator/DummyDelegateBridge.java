@@ -12,10 +12,8 @@ import games.strategy.engine.display.IDisplay;
 import games.strategy.engine.history.DelegateHistoryWriter;
 import games.strategy.engine.history.IDelegateHistoryWriter;
 import games.strategy.engine.player.Player;
-import games.strategy.engine.random.DeterministicRun;
 import games.strategy.engine.random.IRandomSource;
 import games.strategy.engine.random.IRandomStats;
-import games.strategy.engine.random.PlainRandomSource;
 import games.strategy.triplea.ResourceLoader;
 import games.strategy.triplea.delegate.battle.MustFightBattle;
 import games.strategy.triplea.ui.display.HeadlessDisplay;
@@ -53,11 +51,8 @@ public class DummyDelegateBridge implements IDelegateBridge {
       final int retreatAfterXUnitsLeft,
       final boolean retreatWhenOnlyAirLeft,
       final TuvCostsCalculator tuvCalculator,
-      final long simulationContext) {
-    randomSource =
-        DeterministicRun.isEnabled()
-            ? new PlainRandomSource(DeterministicRun.seedFor(simulationContext))
-            : new PlainRandomSource();
+      final IRandomSource randomSource) {
+    this.randomSource = randomSource;
     attackingPlayer =
         new DummyPlayer(
             this,

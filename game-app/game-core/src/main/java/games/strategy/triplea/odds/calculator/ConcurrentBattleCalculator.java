@@ -238,7 +238,7 @@ public class ConcurrentBattleCalculator implements IBattleCalculator {
         }
         // we could have attempted to set a new game data, while the old one was still being set,
         // causing it to abort with null data
-        return new AggregateResults(0);
+        return new ListBackedAggregateResults(0);
       }
       // Drawn up front and indexed by worker, rather than each worker pulling its own share from
       // inside the parallel stream. The distributor hands the remainder to whoever calls first, so
@@ -274,8 +274,8 @@ public class ConcurrentBattleCalculator implements IBattleCalculator {
                               retreatWhenOnlyAirLeft,
                               runCounts[i]))
               .collect(Collectors.toList());
-      final AggregateResults results =
-          new AggregateResults(
+      final ListBackedAggregateResults results =
+          new ListBackedAggregateResults(
               perWorker.stream()
                   .map(AggregateResults::getResults)
                   .flatMap(Collection::stream)
@@ -370,6 +370,7 @@ public class ConcurrentBattleCalculator implements IBattleCalculator {
     }
   }
 
+  @Override
   public void setRetreatAfterRound(final int value) {
     waitForGameDataReady();
     synchronized (mutexCalcIsRunning) {

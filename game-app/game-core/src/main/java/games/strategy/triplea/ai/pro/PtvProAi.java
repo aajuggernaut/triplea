@@ -14,6 +14,7 @@ package games.strategy.triplea.ai.pro;
  */
 public final class PtvProAi extends ProAi {
   public PtvProAi(final String name, final String playerLabel) {
-    super(name, playerLabel, true);
+    // PtV features on stock Hard, not on Hard Beta: the accepted stack was measured on Hard.
+    super(name, playerLabel, false, true);
   }
 }

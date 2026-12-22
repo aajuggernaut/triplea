@@ -14,6 +14,7 @@ import games.strategy.engine.random.IRandomSource;
 import games.strategy.engine.random.IRandomStats.DiceType;
 import games.strategy.engine.random.PlainRandomSource;
 import games.strategy.triplea.ResourceLoader;
+import games.strategy.triplea.ai.AiRandom;
 import games.strategy.triplea.ai.pro.AbstractProAi;
 import games.strategy.triplea.ui.display.HeadlessDisplay;
 import java.util.Optional;
@@ -43,7 +44,7 @@ public class ProDummyDelegateBridge implements IDelegateBridge {
     randomSource =
         DeterministicRun.isEnabled()
             ? new PlainRandomSource(DeterministicRun.seedFor(simulationContext(player, data)))
-            : new PlainRandomSource();
+            : new PlainRandomSource(AiRandom.get().nextLong());
   }
 
   /**

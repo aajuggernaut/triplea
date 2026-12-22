@@ -118,9 +118,22 @@ public class ScrollableTextField extends JPanel {
     maxMin.add(minButton);
     add(upDown);
     add(maxMin);
-    final IntTextFieldChangeListener textListener = field -> notifyListeners();
+    final IntTextFieldChangeListener textListener =
+        field -> {
+          setWidgetActivation();
+          notifyListeners();
+        };
     text.addChangeListener(textListener);
     setWidgetActivation();
+  }
+
+  /**
+   * Never narrower than the preferred size: with less room, the FlowLayout wraps the arrow buttons
+   * onto a second line that is clipped, so they disappear (e.g. in a squeezed purchase window).
+   */
+  @Override
+  public Dimension getMinimumSize() {
+    return isMinimumSizeSet() ? super.getMinimumSize() : getPreferredSize();
   }
 
   private static synchronized void loadImages() {
@@ -137,16 +150,6 @@ public class ScrollableTextField extends JPanel {
   public void setMax(final int max) {
     text.setMax(max);
     setWidgetActivation();
-  }
-
-  /**
-   * The text field and buttons sit in a FlowLayout, so any width below the preferred width wraps
-   * the buttons onto a second row that is cut off, and they vanish. Report the preferred size as
-   * the minimum, so a layout that is short on space clips a few pixels instead.
-   */
-  @Override
-  public Dimension getMinimumSize() {
-    return isMinimumSizeSet() ? super.getMinimumSize() : getPreferredSize();
   }
 
   public void setShowMaxAndMin(final boolean showMaxAndMin) {

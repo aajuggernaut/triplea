@@ -106,12 +106,12 @@ public class MapPanel extends ImageScrollerLargeView {
   private @Nullable BufferedImage mouseShadowImage = null;
   private String movementLeftForCurrentUnits = "";
   private ResourceCollection movementFuelCost;
-  @Getter private final UiContext uiContext;
+  @Getter private volatile UiContext uiContext;
   private final ExecutorService executor =
       Executors.newFixedThreadPool(Runtime.getRuntime().availableProcessors());
   @Getter private Collection<Collection<Unit>> highlightedUnits = List.of();
   private @Nullable Cursor hiddenCursor = null;
-  private final MapRouteDrawer routeDrawer;
+  private volatile MapRouteDrawer routeDrawer;
   private Set<Territory> countriesToUpdate = new HashSet<>();
   private final Object countriesToUpdateLock = new Object();
 
@@ -362,6 +362,16 @@ public class MapPanel extends ImageScrollerLargeView {
     return isEditMode;
   }
 
+  /**
+   * Switches to the context of a new map skin. Callers follow this with {@link #changeImage} and
+   * {@link #resetMap} so tiles are redrawn from it.
+   */
+  public void setUiContext(final UiContext uiContext) {
+    this.uiContext = uiContext;
+    tileManager.setUiContext(uiContext);
+    routeDrawer = new MapRouteDrawer(this, uiContext.getMapData());
+  }
+
   // Beagle Code used to change map skin
   public void changeImage(final Dimension newDimensions) {
     model.setMaxBounds((int) newDimensions.getWidth(), (int) newDimensions.getHeight());
@@ -505,19 +515,19 @@ public class MapPanel extends ImageScrollerLargeView {
   }
 
   private void notifyTerritorySelected(final Territory t, final MouseDetails me) {
-    for (final MapSelectionListener msl : mapSelectionListeners) {
+    for (final MapSelectionListener msl : new ArrayList<>(mapSelectionListeners)) {
       msl.territorySelected(t, me);
     }
   }
 
   private void notifyMouseMoved(final Territory t, final MouseDetails me) {
-    for (final MapSelectionListener msl : mapSelectionListeners) {
+    for (final MapSelectionListener msl : new ArrayList<>(mapSelectionListeners)) {
       msl.mouseMoved(t, me);
     }
   }
 
   private void notifyMouseEntered(final Territory t) {
-    for (final MapSelectionListener msl : mapSelectionListeners) {
+    for (final MapSelectionListener msl : new ArrayList<>(mapSelectionListeners)) {
       msl.mouseEntered(t);
     }
   }
@@ -532,13 +542,13 @@ public class MapPanel extends ImageScrollerLargeView {
 
   private void notifyUnitSelected(
       final List<Unit> units, @Nullable final Territory territory, final MouseDetails me) {
-    for (final UnitSelectionListener listener : unitSelectionListeners) {
+    for (final UnitSelectionListener listener : new ArrayList<>(unitSelectionListeners)) {
       listener.unitsSelected(units, territory, me);
     }
   }
 
   private void notifyMouseEnterUnit(final List<Unit> units, final Territory t) {
-    for (final MouseOverUnitListener listener : mouseOverUnitsListeners) {
+    for (final MouseOverUnitListener listener : new ArrayList<>(mouseOverUnitsListeners)) {
       listener.mouseEnter(units, t);
     }
   }

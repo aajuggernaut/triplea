@@ -28,11 +28,7 @@ import static games.strategy.triplea.delegate.MockDelegateBridge.thenGetRandomSh
 import static games.strategy.triplea.delegate.MockDelegateBridge.whenGetRandom;
 import static games.strategy.triplea.delegate.MockDelegateBridge.withDiceValues;
 import static games.strategy.triplea.delegate.MockDelegateBridge.withValues;
-import static org.hamcrest.CoreMatchers.nullValue;
-import static org.hamcrest.MatcherAssert.assertThat;
-import static org.hamcrest.Matchers.containsInAnyOrder;
-import static org.hamcrest.Matchers.in;
-import static org.hamcrest.core.Is.is;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -42,6 +38,8 @@ import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.times;
 
 import games.strategy.engine.data.GameData;
+import games.strategy.engine.data.GameObjectInputStream;
+import games.strategy.engine.data.GameObjectOutputStream;
 import games.strategy.engine.data.GamePlayer;
 import games.strategy.engine.data.Resource;
 import games.strategy.engine.data.Route;
@@ -50,6 +48,7 @@ import games.strategy.engine.data.Unit;
 import games.strategy.engine.data.properties.IEditableProperty;
 import games.strategy.engine.delegate.IDelegateBridge;
 import games.strategy.engine.display.IDisplay;
+import games.strategy.engine.framework.GameObjectStreamFactory;
 import games.strategy.triplea.Constants;
 import games.strategy.triplea.attachments.UnitSupportAttachment;
 import games.strategy.triplea.delegate.AbstractMoveDelegate;
@@ -58,10 +57,15 @@ import games.strategy.triplea.delegate.Matches;
 import games.strategy.triplea.delegate.MoveDelegate;
 import games.strategy.triplea.settings.AbstractClientSettingTestCase;
 import games.strategy.triplea.xml.TestMapGameData;
+import java.io.IOException;
+import java.io.ObjectInputStream;
+import java.io.ObjectOutputStream;
+import java.lang.reflect.Field;
 import java.util.Collection;
 import java.util.List;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
+import org.triplea.io.IoUtils;
 import org.triplea.java.collections.CollectionUtils;
 
 class MustFightBattleTest extends AbstractClientSettingTestCase {
@@ -155,7 +159,7 @@ class MustFightBattleTest extends AbstractClientSettingTestCase {
     whenGetRandom(bridge).thenAnswer(withDiceValues(1, 1)).thenAnswer(withDiceValues(6, 6, 6));
     battle.fight(bridge);
     // Attackers killed the two defenders, while defenders failed to hit anything.
-    assertThat(burma.getUnits(), containsInAnyOrder(attackers.toArray()));
+    assertThat(burma.getUnits()).containsExactlyInAnyOrderElementsOf(attackers);
   }
 
   @Test
@@ -210,21 +214,23 @@ class MustFightBattleTest extends AbstractClientSettingTestCase {
     // Ensure that all step names passed to notifyDice() exist in the battle's stepStrings.
     // This verifies what the real TripleADisplay's notifyDice() does (since it tries to select a
     // step in the UI created from stepStrings).
-    // This verifies the MustFightBattle.findStepNameForFiringUnits() logic (and its caller) is able
-    // to find the appropriate step even when the set of step names changes mid-battle.
+    // When step names change mid-battle (e.g. firing groups collapse after offensive AA
+    // casualties),
+    // MustFightBattle.refreshStepStringsAndNotifyDisplay() rebroadcasts the updated list so the UI
+    // stays in sync and BattleStepsPanel.setStep() never logs "Could not find step name".
     IDisplay display = bridge.getDisplayChannelBroadcaster();
     doAnswer(
             invocation -> {
               String stepName = invocation.getArgument(1);
               List<String> stepNames = ((MustFightBattle) battle).getStepStrings();
-              assertThat(stepName, in(stepNames));
+              assertThat(stepName).isIn(stepNames);
               return null;
             })
         .when(display)
         .notifyDice(any(), anyString());
 
     battle.fight(bridge);
-    assertThat(indoChina.getUnits(), containsInAnyOrder(attackers.toArray()));
+    assertThat(indoChina.getUnits()).containsExactlyInAnyOrderElementsOf(attackers);
   }
 
   @Test
@@ -257,12 +263,12 @@ class MustFightBattleTest extends AbstractClientSettingTestCase {
     // For the battle, transportedBy will be set to the carrier so that it's shown in the UI and
     // the units destroyed if the carrier is sunk.
     GameDataTestUtil.move(units, new Route(sz46, sz45));
-    assertThat(fighters.get(0).getTransportedBy(), is(carrier));
-    assertThat(fighters.get(1).getTransportedBy(), is(carrier));
+    assertThat(fighters.get(0).getTransportedBy()).isEqualTo(carrier);
+    assertThat(fighters.get(1).getTransportedBy()).isEqualTo(carrier);
     // But if the units move out, then transportedBy should be cleared.
     GameDataTestUtil.move(units, new Route(sz45, sz42));
-    assertThat(fighters.get(0).getTransportedBy(), is(nullValue()));
-    assertThat(fighters.get(1).getTransportedBy(), is(nullValue()));
+    assertThat(fighters.get(0).getTransportedBy()).isNull();
+    assertThat(fighters.get(1).getTransportedBy()).isNull();
   }
 
   @Test
@@ -297,6 +303,78 @@ class MustFightBattleTest extends AbstractClientSettingTestCase {
     // And just to double-check, we can't move it.
     advanceToNonCombatMove(bridge);
     GameDataTestUtil.assertMoveError(sz23.getUnits(), new Route(sz23, sz25));
+  }
+
+  @Test
+  void sameLuckSharesOneRemainderDiePerRoundBetweenAttackerAndDefender() {
+    final GameData gameData = TestMapGameData.TWW.getGameData();
+    final Territory burma = territory("Burma", gameData);
+    final IDelegateBridge bridge = attackWithOneInfantryUnderSameLuck(gameData, burma);
+    final IBattle battle =
+        AbstractMoveDelegate.getBattleTracker(gameData).getPendingNonBombingBattle(burma);
+
+    // Round 1's shared die misses for both sides; round 2's hits for both.
+    whenGetRandom(bridge)
+        .thenAnswer(withValues(gameData.getDiceSides() - 1))
+        .thenAnswer(withValues(0));
+    battle.fight(bridge);
+
+    thenGetRandomShouldHaveBeenCalled(bridge, times(2));
+    assertThat(burma.getUnits()).isEmpty();
+  }
+
+  @Test
+  void battleFromSaveWithoutSameLuckDiePoolCanStartANewRound() throws Exception {
+    final GameData gameData = TestMapGameData.TWW.getGameData();
+    final Territory burma = territory("Burma", gameData);
+    final IDelegateBridge bridge = attackWithOneInfantryUnderSameLuck(gameData, burma);
+    final IBattle pending =
+        AbstractMoveDelegate.getBattleTracker(gameData).getPendingNonBombingBattle(burma);
+    // A save made before the field existed deserializes it as null.
+    final Field poolField = MustFightBattle.class.getDeclaredField("sameLuckDiePool");
+    poolField.setAccessible(true);
+    poolField.set(pending, null);
+    final IBattle loaded = serializeAndDeserialize(pending, gameData);
+
+    whenGetRandom(bridge)
+        .thenAnswer(withValues(gameData.getDiceSides() - 1))
+        .thenAnswer(withValues(0));
+    loaded.fight(bridge);
+
+    assertThat(burma.getUnits()).isEmpty();
+  }
+
+  private IDelegateBridge attackWithOneInfantryUnderSameLuck(
+      final GameData gameData, final Territory target) {
+    gameData.getProperties().set(Constants.SAME_LUCK, true);
+    final Territory indoChina = territory("French Indochina", gameData);
+    removeFrom(indoChina, indoChina.getUnits());
+    addTo(indoChina, japaneseInfantry(gameData).create(1, japan(gameData)));
+    removeFrom(target, target.getUnits());
+    addTo(target, britishInfantry(gameData).create(1, britain(gameData)));
+    return performCombatMove(
+        japan(gameData), List.copyOf(indoChina.getUnits()), new Route(indoChina, target));
+  }
+
+  private static IBattle serializeAndDeserialize(final IBattle battle, final GameData gameData)
+      throws IOException {
+    final byte[] bytes =
+        IoUtils.writeToMemory(
+            os -> {
+              try (ObjectOutputStream output = new GameObjectOutputStream(os)) {
+                output.writeObject(battle);
+              }
+            });
+    return IoUtils.readFromMemory(
+        bytes,
+        is -> {
+          try (ObjectInputStream input =
+              new GameObjectInputStream(new GameObjectStreamFactory(gameData), is)) {
+            return (IBattle) input.readObject();
+          } catch (final ClassNotFoundException e) {
+            throw new IOException(e);
+          }
+        });
   }
 
   private static <T> void setPropertyValue(GameData gameData, String propertyName, T value) {

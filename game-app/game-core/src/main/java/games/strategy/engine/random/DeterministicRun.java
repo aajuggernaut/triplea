@@ -1,5 +1,7 @@
 package games.strategy.engine.random;
 
+import games.strategy.engine.data.Unit;
+import games.strategy.triplea.ai.AiRandom;
 import java.util.Collections;
 import java.util.List;
 import java.util.Random;
@@ -7,6 +9,7 @@ import java.util.SplittableRandom;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.random.RandomGenerator;
 
 /**
  * Opt-in switch that removes the run-to-run entropy which otherwise makes headless AI evaluation
@@ -259,6 +262,35 @@ public final class DeterministicRun {
       stepUnitIdSequence = 0L;
     }
     enabled = true;
+    // Upstream's replay seams (#15225). Every AI policy draw and unit id upstream code makes goes
+    // through them, including Hard Beta code this class has never seen, so pinning them here is
+    // what keeps a merged engine deterministic without patching each new call site.
+    AiRandom.setSource(() -> POLICY_RANDOM);
+    Unit.setIdSource(DeterministicRun::newUnitId);
+  }
+
+  /**
+   * The AI policy stream as a {@link Random}, for upstream's {@link AiRandom} seam. Each draw comes
+   * from the same stream {@link #nextDouble} uses: the thread's simulation scope if one is open,
+   * else the current step's stream, else the game-wide one.
+   */
+  private static final Random POLICY_RANDOM =
+      Random.from(
+          new RandomGenerator() {
+            @Override
+            public long nextLong() {
+              return nextPolicyLong();
+            }
+          });
+
+  private static long nextPolicyLong() {
+    final SplittableRandom scoped = scopedPolicyRandom.get();
+    if (scoped != null) {
+      return scoped.nextLong();
+    }
+    synchronized (policyLock) {
+      return stepPolicyRandom != null ? stepPolicyRandom.nextLong() : policyRandom.nextLong();
+    }
   }
 
   /**
@@ -472,6 +504,8 @@ public final class DeterministicRun {
   /** Restores stock behaviour. Call between games so a leaked flag cannot affect normal play. */
   public static void disable() {
     enabled = false;
+    AiRandom.setSource(null);
+    Unit.setIdSource(null);
     synchronized (policyLock) {
       stepPolicyRandom = null;
     }

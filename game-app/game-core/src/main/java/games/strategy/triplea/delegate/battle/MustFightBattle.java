@@ -62,6 +62,8 @@ import games.strategy.triplea.delegate.move.validation.AirMovementValidator;
 import games.strategy.triplea.delegate.move.validation.MoveValidator;
 import games.strategy.triplea.formatter.MyFormatter;
 import games.strategy.triplea.util.TuvUtils;
+import java.io.IOException;
+import java.io.ObjectInputStream;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
@@ -83,7 +85,6 @@ import org.triplea.java.RemoveOnNextMajorRelease;
 import org.triplea.java.collections.CollectionUtils;
 import org.triplea.java.collections.IntegerMap;
 import org.triplea.sound.SoundPath;
-import org.triplea.sound.SoundUtils;
 
 /** Handles logic for battles in which fighting actually occurs. */
 @Slf4j
@@ -119,6 +120,10 @@ public class MustFightBattle extends DependentBattle
   // Our current execution state, we keep a stack of executables, this allows us to save our state
   // and resume while in the middle of a battle.
   private final ExecutionStack stack = new ExecutionStack();
+
+  // Holds the Same Luck shared remainder die for the current round; reset when the round advances.
+  // Not final: readObject backfills it for saves made before it existed.
+  private SameLuckDiePool sameLuckDiePool = new SameLuckDiePool();
 
   @Getter private List<String> stepStrings;
   // Stores the firing units corresponding to the casualty steps in stepStrings. This is to fix a
@@ -161,6 +166,13 @@ public class MustFightBattle extends DependentBattle
         battleSite.isWater()
             ? Properties.getSeaBattleRounds(data.getProperties())
             : Properties.getLandBattleRounds(data.getProperties());
+  }
+
+  private void readObject(final ObjectInputStream in) throws IOException, ClassNotFoundException {
+    in.defaultReadObject();
+    if (sameLuckDiePool == null) {
+      sameLuckDiePool = new SameLuckDiePool();
+    }
   }
 
   void resetDefendingUnits(final GamePlayer attacker) {
@@ -281,6 +293,11 @@ public class MustFightBattle extends DependentBattle
   @Override
   public BattleStatus getStatus() {
     return BattleStatus.of(round, maxRounds, isOver, isAmphibious, headless);
+  }
+
+  @Override
+  public SameLuckDiePool getSameLuckDiePool() {
+    return sameLuckDiePool;
   }
 
   @Override
@@ -807,12 +824,13 @@ public class MustFightBattle extends DependentBattle
   }
 
   @Override
-  public Collection<Territory> getAttackerRetreatTerritories() {
-    // TODO: when attacking with paratroopers (air + carried land), there are several bugs in
-    // retreating.
-    // TODO: air should always be able to retreat. paratroopers can only retreat if there are other
-    // non-paratrooper non-amphibious land units.
+  public void refreshStepStringsAndNotifyDisplay(final IDelegateBridge bridge) {
+    determineStepStrings();
+    bridge.getDisplayChannelBroadcaster().listBattleSteps(battleId, stepStrings);
+  }
 
+  @Override
+  public Collection<Territory> getAttackerRetreatTerritories() {
     // If attacker is all planes, just return collection of current territory
     if (headless
         || (!attackingUnits.isEmpty() && attackingUnits.stream().allMatch(Matches.unitIsAir()))
@@ -836,16 +854,17 @@ public class MustFightBattle extends DependentBattle
         CollectionUtils.getMatches(
             attackingFromMap.keySet(),
             Matches.territoryHasUnitsThatMatch(enemyUnitsThatPreventRetreat).negate());
-    // In WW2V2 and WW2V3 we need to filter out territories where only planes
-    // came from since planes cannot define retreat paths
-    if (Properties.getWW2V2(gameData.getProperties())
-        || Properties.getWW2V3(gameData.getProperties())) {
+    // A flight path cannot establish a land retreat route, even after the paratroopers land.
+    final boolean ww2v3 = Properties.getWW2V3(gameData.getProperties());
+    if (Properties.getWW2V2(gameData.getProperties()) || ww2v3) {
+      final Predicate<Unit> arrivedByAir =
+          PredicateBuilder.of(Matches.unitIsAir()).orIf(ww2v3, Matches.unitIsParatrooper()).build();
       possible =
           CollectionUtils.getMatches(
               possible,
               t -> {
                 final Collection<Unit> units = attackingFromMap.get(t);
-                return units.isEmpty() || !units.stream().allMatch(Matches.unitIsAir());
+                return units.isEmpty() || !units.stream().allMatch(arrivedByAir);
               });
     }
 
@@ -1295,6 +1314,8 @@ public class MustFightBattle extends DependentBattle
           public void execute(final ExecutionStack stack, final IDelegateBridge bridge) {
             if (!isOver) {
               round++;
+              // A new round rolls a fresh shared Same Luck die.
+              sameLuckDiePool.reset();
               if (round > MAX_ROUNDS) {
                 // the battle appears to be in an infinite loop
                 throw new IllegalStateException(

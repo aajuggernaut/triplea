@@ -42,6 +42,19 @@ public class PlayerTypes {
       };
 
   /**
+   * Upstream's "Hard Beta" ProAi. Upstream registers it only in the headed client, behind the beta
+   * features setting; this headless twin lets the eval runner pit it against stock Hard. It is not
+   * in the built-in list, so the GUI shows upstream's entry rather than two.
+   */
+  public static final Type PRO_AI_BETA =
+      new Type("Hard Beta (AI)") {
+        @Override
+        public Player newPlayerWithName(final String name) {
+          return new ProAi(name, getLabel(), true);
+        }
+      };
+
+  /**
    * ProAi with WW2 Path to Victory specific strategy enabled. Registered as its own type so that it
    * can be pitted against stock ProAi within a single game for evaluation.
    */

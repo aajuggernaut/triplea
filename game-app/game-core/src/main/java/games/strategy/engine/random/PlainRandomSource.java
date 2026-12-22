@@ -25,14 +25,13 @@ public final class PlainRandomSource implements IRandomSource {
   @GuardedBy("lock")
   private final SplittableRandom random;
 
-  /** A self-seeding source: what normal play uses. */
   public PlainRandomSource() {
     random = new SplittableRandom();
   }
 
   /**
-   * A source seeded explicitly, so that a run can be replayed. Used by headless evaluation via
-   * {@link DeterministicRun}; the generator is otherwise identical, so dice distributions match.
+   * Creates a source seeded for reproducible sequences. Same seed yields the same rolls, which lets
+   * callers (e.g. battle simulations) produce deterministic, comparable results across runs.
    */
   public PlainRandomSource(final long seed) {
     random = new SplittableRandom(seed);

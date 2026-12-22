@@ -17,6 +17,7 @@ import games.strategy.triplea.delegate.battle.BattleActions;
 import games.strategy.triplea.delegate.battle.BattleState;
 import games.strategy.triplea.delegate.battle.IBattle;
 import games.strategy.triplea.delegate.battle.MustFightBattle;
+import games.strategy.triplea.delegate.battle.SoundUtils;
 import games.strategy.triplea.delegate.battle.steps.BattleStep;
 import games.strategy.triplea.delegate.battle.steps.RetreatChecks;
 import games.strategy.triplea.settings.ClientSetting;
@@ -25,7 +26,6 @@ import java.util.List;
 import java.util.Optional;
 import lombok.AllArgsConstructor;
 import org.triplea.java.RemoveOnNextMajorRelease;
-import org.triplea.sound.SoundUtils;
 
 @AllArgsConstructor
 public class OffensiveGeneralRetreat implements BattleStep {
@@ -44,6 +44,7 @@ public class OffensiveGeneralRetreat implements BattleStep {
   private boolean isRetreatPossible() {
     return canAttackerRetreat()
         || canAttackerRetreatSeaPlanes()
+        || canPlanesWithdrawAfterAirDrop()
         || (battleState.getStatus().isAmphibious()
             && (canAttackerRetreatPartialAmphib() || canAttackerRetreatAmphibPlanes()));
   }
@@ -59,6 +60,16 @@ public class OffensiveGeneralRetreat implements BattleStep {
   private boolean canAttackerRetreatSeaPlanes() {
     return battleState.getBattleSite().isWater()
         && battleState.filterUnits(ALIVE, OFFENSE).stream().anyMatch(Matches.unitIsAir());
+  }
+
+  private boolean canPlanesWithdrawAfterAirDrop() {
+    final Collection<Unit> attackers = battleState.filterUnits(ALIVE, OFFENSE);
+    return attackers.stream().anyMatch(Matches.unitIsParatrooper())
+        && Properties.getWW2V3(battleState.getGameData().getProperties())
+        && battleState.getAttackerRetreatTerritories().isEmpty()
+        && (battleState.getStatus().isAmphibious()
+            ? canAttackerRetreatAmphibPlanes()
+            : attackers.stream().anyMatch(Matches.unitIsAir()));
   }
 
   private boolean canAttackerRetreatPartialAmphib() {
@@ -101,7 +112,9 @@ public class OffensiveGeneralRetreat implements BattleStep {
 
     final Retreater retreater;
 
-    if (battleState.getStatus().isAmphibious()) {
+    if (canPlanesWithdrawAfterAirDrop()) {
+      retreater = new RetreaterAirAmphibious(battleState);
+    } else if (battleState.getStatus().isAmphibious()) {
       retreater = getAmphibiousRetreater();
     } else if (canAttackerRetreat()) {
       retreater = new RetreaterGeneral(battleState);
@@ -126,6 +139,11 @@ public class OffensiveGeneralRetreat implements BattleStep {
       final Collection<Unit> retreatUnits = retreater.getRetreatUnits();
       final Collection<Territory> possibleRetreatSites =
           retreater.getPossibleRetreatSites(retreatUnits);
+      // The retreat territories of the battle can all be unusable for the units that would
+      // retreat (e.g. land territories for sea units, or blocked by a territory effect).
+      if (possibleRetreatSites.isEmpty()) {
+        return;
+      }
       battleActions
           .queryRetreatTerritory(
               battleState,
