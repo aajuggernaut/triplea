@@ -15,6 +15,7 @@ import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -203,10 +204,13 @@ public class ProCaptureChainUtils {
       if (armies.isEmpty()) {
         return null;
       }
+      // The key already treats the defenders as a set; the battles must too, as the battle
+      // calculator refuses a unit listed twice (ProTerritory.getMaxDefenders() can list one twice)
+      final Collection<Unit> distinctDefenders = distinct(defenders);
       return chains.computeIfAbsent(
-          new Key(t, new HashSet<>(defenders), armies),
+          new Key(t, new HashSet<>(distinctDefenders), armies),
           key -> {
-            final Chain chain = run(proData, calc, t, defenders, armies);
+            final Chain chain = run(proData, calc, t, distinctDefenders, armies);
             ProLogger.info(
                 String.format(
                     "%s capture chain: %.1f%% from armies %s, lossValue=%.1f, alone=%.1f%%, "
@@ -216,11 +220,20 @@ public class ProCaptureChainUtils {
                     chain.armyCapturePercentages(),
                     lossValue(proData, t),
                     chain.strongestAlonePercentage(),
-                    defenders.size(),
+                    distinctDefenders.size(),
                     chain.defendersRemaining().size()));
             return chain;
           });
     }
+  }
+
+  /**
+   * {@code units} once each, in their first order. {@code units} itself when none repeats, so a
+   * list without repeats reaches the battles exactly as it was passed.
+   */
+  static Collection<Unit> distinct(final Collection<Unit> units) {
+    final Set<Unit> distinct = new LinkedHashSet<>(units);
+    return distinct.size() == units.size() ? units : new ArrayList<>(distinct);
   }
 
   /** Runs the armies that can attack {@code t} against {@code defenders} and logs the result. */

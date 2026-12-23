@@ -21,6 +21,7 @@ import games.strategy.triplea.delegate.Matches;
 import games.strategy.triplea.odds.calculator.ConcurrentBattleCalculator;
 import games.strategy.triplea.settings.ClientSetting;
 import games.strategy.triplea.xml.TestMapGameData;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
@@ -80,6 +81,19 @@ class ProCaptureChainCacheTest {
     final Chain fewer = cache.runAndLog(proData, calc, enemies, germany, defenders.subList(0, 7));
 
     assertThat(fewer).isNotSameAs(first);
+  }
+
+  @Test
+  void defenderListedTwiceIsRunOnceAndSharesTheDistinctListsChain() {
+    final List<Unit> defenders = garrison(8);
+    final List<Unit> listedTwice = new ArrayList<>(defenders);
+    listedTwice.add(defenders.get(0));
+    final ProOtherMoveOptions enemies = twoArmies();
+
+    final Chain chain = cache.runAndLog(proData, calc, enemies, germany, listedTwice);
+
+    assertThat(chain).isNotNull();
+    assertThat(cache.runAndLog(proData, calc, enemies, germany, defenders)).isSameAs(chain);
   }
 
   @Test

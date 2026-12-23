@@ -54,6 +54,22 @@ class ProCaptureChainUtilsTest {
   }
 
   @Test
+  void distinctPassesAListWithoutRepeatsThroughAsItIs() {
+    final List<Unit> units = garrison(germany, 3);
+
+    assertThat(ProCaptureChainUtils.distinct(units)).isSameAs(units);
+  }
+
+  @Test
+  void distinctListsARepeatedUnitOnceInItsFirstPlace() {
+    final List<Unit> units = garrison(germany, 3);
+    final List<Unit> repeated = List.of(units.get(1), units.get(0), units.get(1), units.get(2));
+
+    assertThat(ProCaptureChainUtils.distinct(repeated))
+        .containsExactly(units.get(1), units.get(0), units.get(2));
+  }
+
+  @Test
   void armyThatLosesStillThinsTheDefendersForTheNext() {
     final List<Unit> defenders = garrison(germany, 8);
 
