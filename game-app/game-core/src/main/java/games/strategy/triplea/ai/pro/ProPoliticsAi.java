@@ -23,10 +23,12 @@ import org.triplea.java.collections.CollectionUtils;
 /** Pro politics AI. */
 class ProPoliticsAi {
 
+  private final AbstractProAi ai;
   private final ProOddsCalculator calc;
   private final ProData proData;
 
   ProPoliticsAi(final AbstractProAi ai) {
+    this.ai = ai;
     calc = ai.getCalc();
     proData = ai.getProData();
   }
@@ -177,8 +179,10 @@ class ProPoliticsAi {
         }
       }
     }
-    doActions(results);
-    return results;
+    final List<PoliticalActionAttachment> actions =
+        ai.adjustPoliticalActions(player, validWarActions, results, data);
+    doActions(actions);
+    return actions;
   }
 
   void doActions(final List<PoliticalActionAttachment> actions) {

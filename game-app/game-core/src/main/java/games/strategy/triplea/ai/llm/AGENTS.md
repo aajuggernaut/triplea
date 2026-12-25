@@ -16,6 +16,8 @@ companion repo **`aajuggernaut/triplea-llm-agent`** (cloned next to this one as
 | `LlmBriefingBuilder` | Map-generic JSON briefing (schema `llm-briefing/v0.2`: v0 plus a `budget` block and largest-first placement; v0.2 dropped `budget.placementTerritories`). No map, nation or unit names in code. |
 | `LlmDecisionLog` | JSONL decision log; on only with `-Dtriplea.ai.llm.logDir=DIR`. |
 | `LlmTerritoryHints` | Validates `-Dtriplea.ai.llm.hintsFile=PATH`: player → territory-name → positive finite weight; exact-byte SHA-256 prefix for eval provenance. |
+| `LlmWarSchedule` | Validates `-Dtriplea.ai.llm.warScheduleFile=PATH`: player → target → one rule (`declareRound`, `never` or `waitFor`), and applies it to ProAi's chosen political actions. |
+| `LlmJsonFile` | Strict JSON reader with the fingerprint, shared by hints and war schedules. |
 
 Tests: `game-core/src/test/java/games/strategy/triplea/ai/llm/` (unit), and
 `bash eval/bridge-acceptance.sh` in the companion repo (five real 2-round games against a scripted
@@ -39,6 +41,10 @@ fake agent: stub, agent down, slow, engine-rejected first answer, different buy)
   skip all hint arithmetic in attack priority and capital/factory pull. Do not change
   `findTerritoryAttackValue`, W2 or `PtvFeature` for hints. Eval validates the file before any game;
   GUI bridge errors fall back to no hints.
+- **A war schedule edits ProAi's choice; it never replaces the choosing.** `ProPoliticsAi` finishes
+  every random draw first, then calls `adjustPoliticalActions`. Filtering earlier would change the
+  number of draws in the step and weaken paired evals. Latched, validated and failing safe like the
+  hints; with no schedule the bridge returns ProAi's own list.
 - **When the agent's answer equals ProAi's proposal, commit ProAi's own map object.** `IntegerMap`
   keeps insertion order, which fixes unit-creation order and so unit ids; a rebuilt map with the
   same counts can still change the game.

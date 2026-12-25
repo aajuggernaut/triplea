@@ -108,6 +108,21 @@ public abstract class AbstractProAi extends AbstractAi {
     return Map.of();
   }
 
+  /**
+   * Last say on the politics step, after ProAi has made its choice and all of its random draws but
+   * before anything is performed. Purchase simulates politics first, so a change made here is seen
+   * by the same turn's buy and attacks. The default keeps ProAi's choice.
+   *
+   * @param validWarActions the war declarations the engine allows right now
+   */
+  protected List<PoliticalActionAttachment> adjustPoliticalActions(
+      final GamePlayer player,
+      final List<PoliticalActionAttachment> validWarActions,
+      final List<PoliticalActionAttachment> chosen,
+      final GameData data) {
+    return chosen;
+  }
+
   public void setStoredStrafingTerritories(final List<Territory> strafingTerritories) {
     storedStrafingTerritories = strafingTerritories;
   }

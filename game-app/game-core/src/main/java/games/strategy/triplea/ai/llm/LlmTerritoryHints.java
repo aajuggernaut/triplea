@@ -1,17 +1,10 @@
 package games.strategy.triplea.ai.llm;
 
-import com.google.gson.GsonBuilder;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
-import com.google.gson.Strictness;
 import games.strategy.engine.data.GameData;
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
-import java.util.HexFormat;
 import java.util.Map;
 import java.util.TreeMap;
 
@@ -25,22 +18,9 @@ public record LlmTerritoryHints(Map<String, Map<String, Double>> players, String
   }
 
   public static LlmTerritoryHints load(final Path file, final GameData data) throws IOException {
-    final byte[] bytes = Files.readAllBytes(file);
-    final JsonElement root;
-    try {
-      root =
-          new GsonBuilder()
-              .setStrictness(Strictness.STRICT)
-              .create()
-              .fromJson(new String(bytes, StandardCharsets.UTF_8), JsonElement.class);
-    } catch (final RuntimeException e) {
-      throw new IllegalArgumentException("Invalid hints JSON: " + e.getMessage(), e);
-    }
-    if (root == null || !root.isJsonObject()) {
-      throw new IllegalArgumentException("Hints must be a JSON object keyed by player name");
-    }
+    final LlmJsonFile json = LlmJsonFile.read(file, "hints");
     final Map<String, Map<String, Double>> players = new TreeMap<>();
-    for (final var entry : root.getAsJsonObject().entrySet()) {
+    for (final var entry : json.root().entrySet()) {
       if (data.getPlayerList().getPlayerId(entry.getKey()) == null) {
         throw new IllegalArgumentException("Unknown hints player: " + entry.getKey());
       }
@@ -66,13 +46,7 @@ public record LlmTerritoryHints(Map<String, Map<String, Double>> players, String
       }
       players.put(entry.getKey(), Map.copyOf(weights));
     }
-    try {
-      final String hash =
-          HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
-      return new LlmTerritoryHints(Map.copyOf(players), hash.substring(0, 9));
-    } catch (final NoSuchAlgorithmException e) {
-      throw new IllegalStateException("SHA-256 unavailable", e);
-    }
+    return new LlmTerritoryHints(Map.copyOf(players), json.fingerprint());
   }
 
   public Map<String, Double> forPlayer(final String name) {

@@ -7,8 +7,10 @@ import games.strategy.engine.data.Resource;
 import games.strategy.engine.data.UnitType;
 import games.strategy.triplea.Constants;
 import games.strategy.triplea.ai.pro.ProAi;
+import games.strategy.triplea.attachments.PoliticalActionAttachment;
 import games.strategy.triplea.delegate.remote.IPurchaseDelegate;
 import java.io.IOException;
+import java.util.List;
 import java.util.Map;
 import lombok.extern.slf4j.Slf4j;
 import org.triplea.java.collections.IntegerMap;
@@ -36,6 +38,8 @@ import org.triplea.java.collections.IntegerMap;
 public class LlmBridgeAi extends ProAi {
   private boolean hintsLoaded;
   private LlmTerritoryHints hints = new LlmTerritoryHints(Map.of(), "none");
+  private boolean warScheduleLoaded;
+  private LlmWarSchedule warSchedule = LlmWarSchedule.NONE;
 
   public LlmBridgeAi(final String name, final String playerLabel) {
     super(name, playerLabel);
@@ -54,6 +58,24 @@ public class LlmBridgeAi extends ProAi {
       }
     }
     return hints.forPlayer(player.getName());
+  }
+
+  @Override
+  protected List<PoliticalActionAttachment> adjustPoliticalActions(
+      final GamePlayer player,
+      final List<PoliticalActionAttachment> validWarActions,
+      final List<PoliticalActionAttachment> chosen,
+      final GameData data) {
+    // Latched like the hints: one file, or one logged failure, for the whole game.
+    if (!warScheduleLoaded) {
+      warScheduleLoaded = true;
+      try {
+        warSchedule = LlmWarSchedule.fromSystemProperty(data);
+      } catch (final IOException | RuntimeException e) {
+        log.error("Invalid war schedule; continuing without one: {}", e.getMessage());
+      }
+    }
+    return warSchedule.apply(player, validWarActions, chosen, data);
   }
 
   @Override
